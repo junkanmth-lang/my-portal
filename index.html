@@ -111,15 +111,21 @@ textarea{width:100%;flex:1;min-height:180px;resize:vertical;padding:12px;font-si
 .links-head h2{margin:0;font-size:22px;color:var(--ink)}
 .links-head div{display:flex;gap:8px}
 #link-add{background:var(--accent);color:#111;border-color:#111;font-weight:700}
-#link-edit[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-#link-form{background:var(--plane);padding:20px;margin-bottom:20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;align-items:end}
-#link-form[hidden]{display:none}
-#link-form label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--sub)}
-#link-form input{font:inherit;font-size:16px;min-height:44px;padding:0 12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
-#link-form .acts{display:flex;gap:8px}
-#link-form .acts button[type=submit]{background:var(--ink);color:var(--bg);flex:1}
-#link-err{grid-column:1/-1;color:#c4161c;font-size:14px;margin:0}
-#link-err:empty{display:none}
+#link-edit[aria-pressed=true],#sync-open[aria-expanded=true]{background:var(--ink);color:var(--bg)}
+/* リンク追加フォームと同期設定フォームで共通の見た目 */
+.panel{background:var(--plane);padding:20px;margin-bottom:20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;align-items:end}
+.panel[hidden]{display:none}
+.panel label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--sub)}
+.panel input{font:inherit;font-size:16px;min-height:44px;padding:0 12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+.panel .acts{display:flex;gap:8px;flex-wrap:wrap}
+.panel .acts button[type=submit]{background:var(--ink);color:var(--bg);flex:1}
+.panel .full{grid-column:1/-1;margin:0;font-size:14px}
+.panel .full a{color:inherit}
+#link-err{color:#c4161c}
+#link-err:empty,#sync-msg:empty{display:none}
+#sync-msg{overflow-wrap:anywhere}
+#sync-state{font-size:13px;color:var(--sub);margin:-8px 0 16px}
+#sync-state:empty{display:none}
 #link-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:24px}
 .group h3{font-size:14px;font-weight:500;color:var(--sub);margin:0 0 6px}
 .group ul{list-style:none;margin:0;padding:0}
@@ -133,18 +139,31 @@ textarea{width:100%;flex:1;min-height:180px;resize:vertical;padding:12px;font-si
   <div class="links-head">
     <h2 id="links-h">リンク集</h2>
     <div>
+      <button id="sync-open" aria-expanded="false" aria-controls="sync-form">同期</button>
       <button id="link-edit" aria-pressed="false">編集</button>
       <button id="link-add" aria-expanded="false" aria-controls="link-form">＋ リンクを追加</button>
     </div>
   </div>
+  <p id="sync-state" role="status"></p>
 
-  <form id="link-form" hidden>
+  <!-- 同期設定：GitHub の非公開 Gist にリンク集を保存して、iPhone など他の端末と共有する -->
+  <form id="sync-form" class="panel" hidden>
+    <p class="full">リンク集をあなたの GitHub の<b>非公開 Gist</b> に保存して、他の端末と同じ内容にします。
+      <a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=my-portal" target="_blank" rel="noopener">GitHubで「gist」権限だけのトークン（classic）を作る</a>
+      → 下に貼り付けてください。トークンはこのブラウザの中だけに保存されます。</p>
+    <label>GitHubトークン<input id="s-token" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_…"></label>
+    <label>Gist ID（2台目以降のみ）<input id="s-gist" autocomplete="off" spellcheck="false" placeholder="1台目なら空のまま"></label>
+    <div class="acts"><button type="submit">接続</button><button type="button" id="s-off">同期を解除</button><button type="button" id="s-close">閉じる</button></div>
+    <p id="sync-msg" class="full" role="alert"></p>
+  </form>
+
+  <form id="link-form" class="panel" hidden>
     <label>サイト名<input id="f-name" required autocomplete="off" placeholder="例：日本経済新聞"></label>
     <label>URL<input id="f-url" required autocomplete="off" inputmode="url" placeholder="例：https://www.nikkei.com/"></label>
     <label>カテゴリ（任意）<input id="f-cat" autocomplete="off" list="cat-list" placeholder="例：ニュース"></label>
     <datalist id="cat-list"></datalist>
     <div class="acts"><button type="submit">追加</button><button type="button" id="f-cancel">閉じる</button></div>
-    <p id="link-err" role="alert"></p>
+    <p id="link-err" class="full" role="alert"></p>
   </form>
 
   <div id="link-groups"></div>
@@ -317,7 +336,8 @@ loadWeather();
 const LINK_KEY = 'portal-links';
 let links = [];
 try { links = JSON.parse(localStorage.getItem(LINK_KEY) || '[]'); } catch(e){ links = []; }
-const saveLinks = () => { try { localStorage.setItem(LINK_KEY, JSON.stringify(links)); } catch(e){} };
+const saveLocal = () => { try { localStorage.setItem(LINK_KEY, JSON.stringify(links)); } catch(e){} };
+const saveLinks = () => { saveLocal(); schedulePush(); };   // 同期中なら Gist にも書き込む（下の 4-2.）
 let editing = false;
 
 // 画面を配列の中身から作り直す。
@@ -399,6 +419,139 @@ $('link-edit').addEventListener('click', () => {
 });
 
 renderLinks();
+
+/* ---------- 4-2. リンク集の同期（GitHub Gist） ----------
+   ・リンク集を、あなたの非公開 Gist の portal-links.json というファイルに保存する。
+   ・ページを開いたとき／タブに戻ってきたときに Gist から読み込む（Gist の内容が正）。
+   ・追加・削除したら少し待ってから Gist に書き込む。
+   ・2台で同時に編集すると、あとから書き込んだほうが残る（簡単な仕組みのため）。 */
+const SYNC_TOKEN = 'portal-sync-token', SYNC_GIST = 'portal-sync-gist', GIST_FILE = 'portal-links.json';
+const store = {
+  get: k => { try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } },
+  set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch(e){} }
+};
+const syncOn = () => !!(store.get(SYNC_TOKEN) && store.get(SYNC_GIST));
+const hhmm = () => { const d = new Date(); return d.getHours() + ':' + String(d.getMinutes()).padStart(2,'0'); };
+const setSync = t => { $('sync-state').textContent = t; };
+
+// Gist から来たデータは信用しない：形をそろえ、http/https 以外の URL は捨てる
+function cleanLinks(arr){
+  if (!Array.isArray(arr)) return [];
+  return arr.filter(l => l && typeof l.name === 'string' && typeof l.url === 'string')
+    .map(l => ({name: l.name.slice(0,200), url: normalizeUrl(l.url), cat: typeof l.cat === 'string' ? l.cat.slice(0,100) : ''}))
+    .filter(l => l.url);
+}
+
+// GitHub API を呼ぶ共通の関数
+async function gh(path, opt = {}, token = store.get(SYNC_TOKEN)){
+  const r = await fetch('https://api.github.com' + path, {...opt, cache: 'no-store', headers: {
+    'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + token,
+    ...(opt.body ? {'Content-Type': 'application/json'} : {})
+  }});
+  if (!r.ok) throw Object.assign(new Error('GitHub ' + r.status), {status: r.status});
+  return r.json();
+}
+async function readGist(id, token){
+  const f = (await gh('/gists/' + encodeURIComponent(id), {}, token)).files?.[GIST_FILE];
+  if (!f) return [];
+  const text = f.truncated ? await (await fetch(f.raw_url)).text() : f.content;   // 大きいファイルは別URLから
+  return cleanLinks(JSON.parse(text || '[]'));
+}
+const gistBody = () => JSON.stringify({files: {[GIST_FILE]: {content: JSON.stringify(links, null, 1)}}});
+const errText = e => e.status === 401 ? 'トークンが無効か期限切れです。「同期」から設定し直してください。'
+  : e.status === 404 ? 'Gistが見つかりません。Gist IDとトークンを確認してください。'
+  : e.status === 403 ? 'GitHubに拒否されました（権限不足か回数制限）。少し待つか、トークンに「gist」権限があるか確認してください。'
+  : '同期できませんでした（オフラインかもしれません）。';
+
+// 書き込み：連続で追加・削除してもまとめて1回にする
+let pushTimer = null, pushing = false;
+function schedulePush(){
+  if (!syncOn()) return;
+  setSync('同期中…');
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(async () => {
+    pushTimer = null; pushing = true;
+    try { await gh('/gists/' + encodeURIComponent(store.get(SYNC_GIST)), {method: 'PATCH', body: gistBody()}); setSync(`Gistと同期済み（${hhmm()}）`); }
+    catch(e){ setSync(errText(e)); }
+    finally { pushing = false; }
+  }, 800);
+}
+
+// 読み込み：書き込み待ちのときは、手元の変更を消さないよう読まない
+let lastPull = 0;
+async function pull(){
+  if (!syncOn() || pushTimer || pushing) return;
+  lastPull = Date.now();
+  setSync('同期中…');
+  try {
+    const remote = await readGist(store.get(SYNC_GIST));
+    if (pushTimer || pushing) return;               // 読んでいる間に編集されたら、そちらを優先
+    links = remote; saveLocal(); renderLinks();
+    setSync(`Gistと同期済み（${hhmm()}）`);
+  } catch(e){ setSync(errText(e)); }
+}
+
+// 同期設定フォーム
+function toggleSync(open){
+  $('sync-form').hidden = !open;
+  $('sync-open').setAttribute('aria-expanded', open);
+  $('sync-msg').textContent = syncOn() ? `接続中です。他の端末では、このGist IDを入力してください： ${store.get(SYNC_GIST)}` : '';
+  $('s-gist').value = store.get(SYNC_GIST);
+  $('s-token').value = '';
+  $('s-token').placeholder = store.get(SYNC_TOKEN) ? '（保存済み。変えるときだけ入力）' : 'ghp_…';
+  if (open) $('s-token').focus();
+}
+$('sync-open').addEventListener('click', () => toggleSync($('sync-form').hidden));
+$('s-close').addEventListener('click', () => toggleSync(false));
+$('s-off').addEventListener('click', () => {
+  store.set(SYNC_TOKEN, ''); store.set(SYNC_GIST, '');
+  clearTimeout(pushTimer); pushTimer = null;
+  setSync(''); toggleSync(true);
+  $('sync-msg').textContent = '同期を解除しました。リンク集はこのブラウザにだけ残ります（Gistは消えません）。';
+});
+
+$('sync-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const token = $('s-token').value.trim() || store.get(SYNC_TOKEN);
+  // Gist の URL を貼っても大丈夫なように、最後の英数字の部分だけを取り出す
+  const gistIn = $('s-gist').value.trim().split(/[/#?]/).filter(Boolean).pop() || '';
+  const msg = $('sync-msg'), btn = e.submitter || $('sync-form').querySelector('[type=submit]');
+  if (!token){ msg.textContent = 'トークンを入力してください。'; return; }
+  if (gistIn && !/^[0-9a-f]{20,40}$/i.test(gistIn)){ msg.textContent = 'Gist IDの形式が正しくありません。'; return; }
+  btn.disabled = true; msg.textContent = '接続しています…';
+  const before = links;                             // 失敗したら元に戻すため
+  try {
+    let id = gistIn;
+    if (id){
+      // 2台目以降：Gist の内容と、この端末のリンクを合わせる（同じURLは1つにまとめる）
+      const remote = await readGist(id, token);
+      const seen = new Set(remote.map(l => l.url));
+      links = [...remote, ...links.filter(l => !seen.has(l.url))];
+      await gh('/gists/' + encodeURIComponent(id), {method: 'PATCH', body: gistBody()}, token);
+    } else {
+      // 1台目：新しい非公開 Gist を作る
+      const g = await gh('/gists', {method: 'POST', body: JSON.stringify({
+        description: 'マイポータルのリンク集（自動同期）', public: false,
+        files: {[GIST_FILE]: {content: JSON.stringify(links, null, 1)}}
+      })}, token);
+      id = g.id;
+    }
+    store.set(SYNC_TOKEN, token); store.set(SYNC_GIST, id);
+    saveLocal(); renderLinks();
+    setSync(`Gistと同期済み（${hhmm()}）`);
+    toggleSync(true);
+    msg.textContent = `接続しました。iPhoneなど他の端末では、同じトークンと、このGist IDを入力してください： ${id}`;
+  } catch(err){
+    links = before;
+    msg.textContent = errText(err);
+  } finally { btn.disabled = false; }
+});
+
+// ページを開いたとき、別のタブやアプリから戻ってきたとき（30秒に1回まで）に読み込む
+pull();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && Date.now() - lastPull > 30e3) pull();
+});
 
 /* ---------- 5. 今日は何の日：Wikipedia の「できごと」 ----------
    日本語版 Wikipedia の API に問い合わせる（origin=* を付けると別サイトからでも読める）。
