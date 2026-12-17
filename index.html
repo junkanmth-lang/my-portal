@@ -62,9 +62,12 @@ textarea{width:100%;flex:1;min-height:180px;resize:vertical;padding:12px;font-si
 .memo-foot button{min-height:36px;font-size:14px}
 .wiki{background:var(--accent);color:#111}
 .wiki h2{color:#111}
-.wiki a{color:#111;text-decoration:none;display:block;margin-top:auto}
+.wiki a{color:#111;text-decoration:none;display:block;margin-top:auto;padding-top:12px}
 #wiki-day{font-size:clamp(40px,6vw,64px);font-weight:700;line-height:1.05;display:block}
-.wiki small{display:block;margin-top:8px;font-size:15px}
+.wiki small{display:block;font-size:15px}
+#wiki-events{list-style:none;margin:12px 0 0;padding:0}
+#wiki-events li{font-size:14px;line-height:1.5;padding:6px 0;border-top:1px solid rgba(0,0,0,.3)}
+#wiki-events li b{font-weight:700;margin-right:.4em;font-variant-numeric:tabular-nums}
 </style>
 <section class="grid">
 
@@ -91,8 +94,10 @@ textarea{width:100%;flex:1;min-height:180px;resize:vertical;padding:12px;font-si
   <!-- Wikipedia 今日の日付 -->
   <article class="card wiki" aria-labelledby="wiki-h">
     <h2 id="wiki-h">今日は何の日</h2>
+    <span id="wiki-day">--月--日</span>
+    <!-- Wikipedia の「できごと」から数件（取得できたときだけ表示） -->
+    <ol id="wiki-events" hidden></ol>
     <a id="wiki-link" href="https://ja.wikipedia.org/">
-      <span id="wiki-day">--月--日</span>
       <small>Wikipediaで今日の出来事・誕生日を見る →</small>
     </a>
   </article>
@@ -175,6 +180,7 @@ function tick(){
     const title = `${m}月${d}日`;
     $('wiki-day').textContent = title;
     $('wiki-link').href = 'https://ja.wikipedia.org/wiki/' + encodeURIComponent(title);
+    loadEvents(title);                            // 「できごと」も取り直す（関数は下の 5. にある）
   }
   const h = now.getHours();
   $('greet').textContent = h<5 ? 'こんばんは' : h<11 ? 'おはようございます' : h<18 ? 'こんにちは' : 'こんばんは';
@@ -393,6 +399,62 @@ $('link-edit').addEventListener('click', () => {
 });
 
 renderLinks();
+
+/* ---------- 5. 今日は何の日：Wikipedia の「できごと」 ----------
+   日本語版 Wikipedia の API に問い合わせる（origin=* を付けると別サイトからでも読める）。
+   ① 「12月17日」のページの見出し一覧から「できごと」が何番目の節かを調べ、
+   ② その節の本文（HTML）をもらって、箇条書きの文字だけを取り出す。
+   失敗したときは何も出さず、下の Wikipedia へのリンクだけが残る。
+   ※ tick() から最初に呼ばれる時点では、この下の const などはまだ使えないので、
+     必要なものはすべて関数の中に書いている。 */
+async function loadEvents(title){
+  const list = $('wiki-events');
+  const token = loadEvents.token = (loadEvents.token || 0) + 1;   // 古い取得結果で上書きしないための番号
+  list.hidden = true; list.replaceChildren();
+  const api = 'https://ja.wikipedia.org/w/api.php?action=parse&format=json&formatversion=2&origin=*&page='
+    + encodeURIComponent(title);
+  try {
+    // ① 見出し一覧
+    const r1 = await fetch(api + '&prop=sections');
+    if (!r1.ok) throw new Error(r1.status);
+    const sec = (await r1.json()).parse?.sections?.find(s => s.line === 'できごと');
+    if (!sec) throw new Error('「できごと」の節がない');
+
+    // ② 「できごと」の節の本文
+    const r2 = await fetch(api + '&prop=text&disableeditsection=1&disablelimitreport=1&section=' + sec.index);
+    if (!r2.ok) throw new Error(r2.status);
+    const html = (await r2.json()).parse?.text;
+    if (!html) throw new Error('本文が空');
+
+    // DOMParser はHTMLを「読むだけ」の文書にする（スクリプトは動かない）。ここから文字だけを取り出す
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('sup, style, .mw-ref, ul ul').forEach(el => el.remove());   // 注釈番号や入れ子の項目は除く
+    const events = [];
+    for (const li of doc.querySelectorAll('li')){
+      const text = li.textContent.replace(/\s+/g, ' ').trim();
+      // 「1903年 - ○○が…」「紀元前44年 - …」の形だけを使う
+      const m = text.match(/^((紀元前)?(\d+)年)\s*[-–—:：]\s*(.+)$/);
+      if (m) events.push({year: m[1], n: m[2] ? -m[3] : +m[3], text: m[4]});
+    }
+    if (!events.length) throw new Error('できごとが見つからない');
+
+    // ランダムに5件選び、新しい年から順に並べる
+    for (let i = events.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [events[i], events[j]] = [events[j], events[i]]; }
+    const picked = events.slice(0, 5).sort((a, b) => b.n - a.n);
+
+    if (token !== loadEvents.token) return;       // 取得中に日付が変わっていたら捨てる
+    for (const ev of picked){
+      const li = document.createElement('li');
+      const b = document.createElement('b'); b.textContent = ev.year;
+      li.append(b, ev.text);                        // 文字として入れる（HTMLとして解釈させない）
+      list.append(li);
+    }
+    list.hidden = false;
+  } catch(e){
+    // 取得できなかったら、今まで通りリンクだけを表示する
+    console.warn('Wikipediaのできごとを取得できませんでした:', e);
+  }
+}
 }
 </script>
 </body>
