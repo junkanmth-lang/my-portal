@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>マイポータル</title>
+<meta name="claude:search" content="A personal start page with a large live clock and today's date, a weather panel that switches between two cities, a quick memo box that remembers what you type, a link to Wikipedia's article for today's date, and a bookmark list where you add sites with a name, URL and optional category. Minimal monochrome dashboard style with one yellow accent, like a browser home page or new-tab page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* ===== ページ全体で共有する色と文字の設定 =====
+   light-dark(明るいとき, 暗いとき) で、ダークモードの色を同時に指定している */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#111,#f2f2ee);--sub:light-dark(#5c5c58,#a8a8a2);--plane:light-dark(#d8d8d4,#2a2a28);--line:light-dark(#111,#f2f2ee);--accent:#ffe600}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk","Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:24px clamp(16px,4vw,48px) 48px}
+h2{font-size:14px;font-weight:500;color:var(--sub);margin:0 0 12px}
+button,textarea,select{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border:1.5px solid var(--line);background:transparent;cursor:pointer}
+button:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<!-- ===== 1. 日付と時刻（ページの主役） ===== -->
+<style>
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-bottom:1.5px solid var(--line);padding-bottom:10px}
+.top b{font-weight:500}
+.clock{padding:clamp(28px,6vw,64px) 0 clamp(20px,4vw,40px)}
+#time{font-size:clamp(72px,17vw,200px);font-weight:500;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+#sec{font-size:.32em;color:var(--sub);margin-left:.15em}
+#date{font-size:clamp(22px,3.4vw,36px);line-height:1.2;margin-top:14px}
+#wareki{color:var(--sub);margin-top:4px}
+</style>
+<div class="top"><b>マイポータル</b><span id="greet"></span></div>
+<section class="clock" aria-label="現在の日付と時刻">
+  <div id="time">--:--<span id="sec">--</span></div>
+  <div id="date"></div>
+  <div id="wareki"></div>
+</section>
+
+<!-- ===== 2. 天気・メモ・Wikipedia を並べるグリッド ===== -->
+<style>
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.card{background:var(--plane);padding:20px;display:flex;flex-direction:column}
+.tabs{display:flex;gap:0;margin-bottom:16px}
+.tabs button{flex:1;border-width:1.5px}
+.tabs button+button{border-left:0}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#wx-main{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+#wx-temp{font-size:56px;font-weight:500;line-height:1}
+#wx-cond{font-size:20px}
+#wx-detail{color:var(--sub);margin-top:8px}
+#wx-note{font-size:13px;color:var(--sub);margin-top:auto;padding-top:14px}
+#wx-note a{color:inherit}
+#wx-ask{margin-top:12px;background:var(--accent);color:#111;border-color:#111;font-weight:700}
+textarea{width:100%;flex:1;min-height:180px;resize:vertical;padding:12px;font-size:16px;background:var(--bg);border:1.5px solid var(--line)}
+.memo-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:var(--sub)}
+.memo-foot button{min-height:36px;font-size:14px}
+.wiki{background:var(--accent);color:#111}
+.wiki h2{color:#111}
+.wiki a{color:#111;text-decoration:none;display:block;margin-top:auto}
+#wiki-day{font-size:clamp(40px,6vw,64px);font-weight:700;line-height:1.05;display:block}
+.wiki small{display:block;margin-top:8px;font-size:15px}
+</style>
+<section class="grid">
+
+  <!-- 天気カード -->
+  <article class="card" aria-labelledby="wx-h">
+    <h2 id="wx-h">天気</h2>
+    <div class="tabs" role="group" aria-label="地域">
+      <button id="tab-tokyo" aria-pressed="true">東京</button>
+      <button id="tab-fukushima" aria-pressed="false">福島</button>
+    </div>
+    <div id="wx-main"><span id="wx-temp">--</span><span id="wx-cond">取得中…</span></div>
+    <div id="wx-detail"></div>
+    <button id="wx-ask" hidden>Claudeに今日の天気を調べてもらう</button>
+    <div id="wx-note"></div>
+  </article>
+
+  <!-- クイックメモ -->
+  <article class="card" aria-labelledby="memo-h">
+    <h2 id="memo-h">クイックメモ</h2>
+    <textarea id="memo" placeholder="思いついたことをここに。入力すると自動で保存されます。"></textarea>
+    <div class="memo-foot"><span id="memo-state">このブラウザに保存</span><button id="memo-clear">消去</button></div>
+  </article>
+
+  <!-- Wikipedia 今日の日付 -->
+  <article class="card wiki" aria-labelledby="wiki-h">
+    <h2 id="wiki-h">今日は何の日</h2>
+    <a id="wiki-link" href="https://ja.wikipedia.org/">
+      <span id="wiki-day">--月--日</span>
+      <small>Wikipediaで今日の出来事・誕生日を見る →</small>
+    </a>
+  </article>
+
+</section>
+
+<!-- ===== 3. リンク集（追加・削除できる） ===== -->
+<style>
+.links{margin-top:40px;border-top:1.5px solid var(--line);padding-top:16px}
+.links-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.links-head h2{margin:0;font-size:22px;color:var(--ink)}
+.links-head div{display:flex;gap:8px}
+#link-add{background:var(--accent);color:#111;border-color:#111;font-weight:700}
+#link-edit[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#link-form{background:var(--plane);padding:20px;margin-bottom:20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;align-items:end}
+#link-form[hidden]{display:none}
+#link-form label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--sub)}
+#link-form input{font:inherit;font-size:16px;min-height:44px;padding:0 12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+#link-form .acts{display:flex;gap:8px}
+#link-form .acts button[type=submit]{background:var(--ink);color:var(--bg);flex:1}
+#link-err{grid-column:1/-1;color:#c4161c;font-size:14px;margin:0}
+#link-err:empty{display:none}
+#link-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:24px}
+.group h3{font-size:14px;font-weight:500;color:var(--sub);margin:0 0 6px}
+.group ul{list-style:none;margin:0;padding:0}
+.group li{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--plane)}
+.group a{flex:1;color:var(--ink);text-decoration:none;padding:10px 0;overflow-wrap:anywhere}
+.group a:hover{text-decoration:underline;text-decoration-color:var(--accent);text-decoration-thickness:3px}
+.group .del{min-height:32px;padding:0 10px;font-size:13px}
+#link-empty{color:var(--sub)}
+</style>
+<section class="links" aria-labelledby="links-h">
+  <div class="links-head">
+    <h2 id="links-h">リンク集</h2>
+    <div>
+      <button id="link-edit" aria-pressed="false">編集</button>
+      <button id="link-add" aria-expanded="false" aria-controls="link-form">＋ リンクを追加</button>
+    </div>
+  </div>
+
+  <form id="link-form" hidden>
+    <label>サイト名<input id="f-name" required autocomplete="off" placeholder="例：日本経済新聞"></label>
+    <label>URL<input id="f-url" required autocomplete="off" inputmode="url" placeholder="例：https://www.nikkei.com/"></label>
+    <label>カテゴリ（任意）<input id="f-cat" autocomplete="off" list="cat-list" placeholder="例：ニュース"></label>
+    <datalist id="cat-list"></datalist>
+    <div class="acts"><button type="submit">追加</button><button type="button" id="f-cancel">閉じる</button></div>
+    <p id="link-err" role="alert"></p>
+  </form>
+
+  <div id="link-groups"></div>
+  <p id="link-empty" hidden>まだリンクがありません。「＋ リンクを追加」から登録してください。</p>
+</section>
+</main>
+
+<script>
+{
+/* =========================================================
+   JavaScript はここから。ページを読み込んだ最後に1回だけ実行される。
+   ========================================================= */
+
+const $ = id => document.getElementById(id);   // 要素を取り出す短縮関数
+const WD = ['日','月','火','水','木','金','土'];
+
+/* ---------- 1. 時計：1秒ごとに表示を書き換える ---------- */
+let lastDay = -1;
+function tick(){
+  const now = new Date();                       // パソコンの現在時刻（日本時間）
+  const p = n => String(n).padStart(2,'0');      // 5 → "05" にする
+  $('time').firstChild.nodeValue = `${p(now.getHours())}:${p(now.getMinutes())}`;
+  $('sec').textContent = p(now.getSeconds());
+
+  // 日付が変わったときだけ、日付まわりを更新する
+  if (now.getDate() !== lastDay){
+    lastDay = now.getDate();
+    const m = now.getMonth()+1, d = now.getDate();
+    $('date').textContent = `${now.getFullYear()}年${m}月${d}日（${WD[now.getDay()]}）`;
+    // Intl で和暦を出す（ブラウザ標準の機能）
+    $('wareki').textContent = new Intl.DateTimeFormat('ja-JP-u-ca-japanese',{era:'long',year:'numeric'}).format(now);
+    // Wikipedia の「12月16日」のような記事へのリンクを作る
+    const title = `${m}月${d}日`;
+    $('wiki-day').textContent = title;
+    $('wiki-link').href = 'https://ja.wikipedia.org/wiki/' + encodeURIComponent(title);
+  }
+  const h = now.getHours();
+  $('greet').textContent = h<5 ? 'こんばんは' : h<11 ? 'おはようございます' : h<18 ? 'こんにちは' : 'こんばんは';
+}
+tick();
+setInterval(tick, 1000);
+
+/* ---------- 2. クイックメモ：localStorage に保存 ----------
+   localStorage はブラウザ内の小さな保存箱。使えない環境もあるので try/catch で囲む */
+const MEMO_KEY = 'portal-memo';
+try { $('memo').value = localStorage.getItem(MEMO_KEY) || ''; } catch(e){ $('memo-state').textContent = '保存できない環境です'; }
+let memoTimer;
+$('memo').addEventListener('input', () => {
+  $('memo-state').textContent = '入力中…';
+  clearTimeout(memoTimer);
+  memoTimer = setTimeout(() => {                 // 打ち終わって0.5秒後に保存
+    try { localStorage.setItem(MEMO_KEY, $('memo').value); $('memo-state').textContent = '保存しました'; }
+    catch(e){ $('memo-state').textContent = '保存できませんでした'; }
+  }, 500);
+});
+$('memo-clear').addEventListener('click', () => {
+  if ($('memo-clear').dataset.sure){             // 2回押したら消す（確認ダイアログの代わり）
+    $('memo').value = ''; delete $('memo-clear').dataset.sure; $('memo-clear').textContent = '消去';
+    try { localStorage.removeItem(MEMO_KEY); } catch(e){}
+    $('memo-state').textContent = '消去しました';
+  } else {
+    $('memo-clear').dataset.sure = '1'; $('memo-clear').textContent = 'もう一度押すと消去';
+    setTimeout(() => { delete $('memo-clear').dataset.sure; $('memo-clear').textContent = '消去'; }, 3000);
+  }
+});
+
+/* ---------- 3. 天気 ----------
+   方法A：Open-Meteo（無料・キー不要の天気API）に fetch で直接問い合わせる。
+          → 手元の HTML ファイルをブラウザで開いたときはこれで動く。
+   方法B：アーティファクトとして公開されたページでは、外部への fetch が
+          セキュリティ上ブロックされる。そのときは Claude にウェブ検索して
+          調べてもらう（ボタンを押したときだけ）。 */
+const CITIES = {
+  tokyo:     {name:'東京', lat:35.6895, lon:139.6917, link:'https://tenki.jp/forecast/3/16/4410/13101/'},
+  fukushima: {name:'福島', lat:37.7608, lon:140.4747, link:'https://tenki.jp/forecast/2/12/3610/7201/'}
+};
+// Open-Meteo の天気コード → 日本語
+const WMO = {0:'快晴',1:'晴れ',2:'晴れ時々曇り',3:'曇り',45:'霧',48:'霧',51:'弱い霧雨',53:'霧雨',55:'強い霧雨',61:'小雨',63:'雨',65:'強い雨',66:'着氷性の雨',67:'着氷性の雨',71:'小雪',73:'雪',75:'大雪',77:'霧雪',80:'にわか雨',81:'にわか雨',82:'激しいにわか雨',85:'にわか雪',86:'強いにわか雪',95:'雷雨',96:'ひょうを伴う雷雨',99:'ひょうを伴う雷雨'};
+
+let city = 'tokyo';
+let directOK = true;          // 方法Aが使えるかどうか
+
+function showNote(text, withLink){
+  const n = $('wx-note'); n.textContent = text + ' ';
+  if (withLink){ const a = document.createElement('a'); a.href = CITIES[city].link; a.textContent = 'tenki.jpで見る'; n.append(a); }
+}
+
+async function loadDirect(){                     // 方法A
+  const c = CITIES[city];
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}`
+    + '&current=temperature_2m,weather_code,wind_speed_10m'
+    + '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTokyo&forecast_days=1';
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(r.status);
+  const j = await r.json();
+  $('wx-temp').textContent = Math.round(j.current.temperature_2m) + '°';
+  $('wx-cond').textContent = WMO[j.current.weather_code] ?? '—';
+  $('wx-detail').textContent = `最高 ${Math.round(j.daily.temperature_2m_max[0])}° / 最低 ${Math.round(j.daily.temperature_2m_min[0])}° ・ 降水確率 ${j.daily.precipitation_probability_max[0] ?? '-'}% ・ 風 ${Math.round(j.current.wind_speed_10m)}km/h`;
+  showNote('データ：Open-Meteo（現在値）');
+}
+
+// 方法Bで調べた結果は3時間だけ覚えておく（毎回Claudeに聞かないため）
+const cacheKey = () => 'portal-wx-' + city;
+function showCached(){
+  try {
+    const c = JSON.parse(localStorage.getItem(cacheKey()) || 'null');
+    if (c && Date.now() - c.at < 3*3600e3){ render(c.v, c.at); return true; }
+  } catch(e){}
+  return false;
+}
+function render(v, at){
+  $('wx-temp').textContent = v.max != null ? v.max + '°' : '--';
+  $('wx-cond').textContent = v.condition || '—';
+  $('wx-detail').textContent = `最高 ${v.max ?? '-'}° / 最低 ${v.min ?? '-'}° ・ 降水確率 ${v.pop ?? '-'}%` + (v.summary ? ` ・ ${v.summary}` : '');
+  const t = new Date(at);
+  showNote(`Claudeがウェブで調べた今日の予報（${t.getHours()}:${String(t.getMinutes()).padStart(2,'0')}時点）`, true);
+}
+
+async function askClaude(){                      // 方法B
+  const btn = $('wx-ask');
+  btn.disabled = true; btn.textContent = '調べています…（少し時間がかかります）';
+  try {
+    const sample = await window.claude?.use?.('sample');
+    if (!sample) throw {code:'not_granted'};
+    const today = $('date').textContent;
+    const v = await sample.json(
+      `${today}の${CITIES[city].name}（${city==='tokyo'?'東京都':'福島県福島市'}）の天気予報をウェブで調べ、次のJSONだけを返してください。` +
+      `{"condition":"晴れ時々曇り のような短い日本語","max":最高気温の数値,"min":最低気温の数値,"pop":日中の降水確率の数値,"summary":"20字以内の一言"}` +
+      `不明な項目は null にしてください。`,
+      {webSearch:true, modelTier:'quick'}
+    );
+    const at = Date.now();
+    try { localStorage.setItem(cacheKey(), JSON.stringify({v, at})); } catch(e){}
+    render(v, at);
+    btn.hidden = true;
+  } catch(e){
+    btn.textContent = 'もう一度試す';
+    showNote(e && e.code === 'rate_limited' ? '少し時間をおいてお試しください。' : '天気を取得できませんでした。', true);
+  } finally { btn.disabled = false; }
+}
+$('wx-ask').addEventListener('click', askClaude);
+
+async function loadWeather(){
+  $('wx-temp').textContent = '--'; $('wx-cond').textContent = '取得中…'; $('wx-detail').textContent = ''; $('wx-note').textContent = '';
+  $('wx-ask').hidden = true; $('wx-ask').textContent = 'Claudeに今日の天気を調べてもらう';
+  if (directOK){
+    try { await loadDirect(); return; }
+    catch(e){ directOK = false; }                // 公開ページではここに来る
+  }
+  if (showCached()) return;
+  $('wx-cond').textContent = '';
+  $('wx-ask').hidden = false;
+  showNote('公開ページからは天気APIに直接つなげないため、ボタンでClaudeに調べてもらいます。', true);
+}
+
+// 東京／福島の切り替えボタン
+for (const key of Object.keys(CITIES)){
+  $('tab-' + key).addEventListener('click', () => {
+    city = key;
+    for (const k of Object.keys(CITIES)) $('tab-' + k).setAttribute('aria-pressed', k === key);
+    loadWeather();
+  });
+}
+loadWeather();
+
+/* ---------- 4. リンク集 ----------
+   リンクは [{name, url, cat}, ...] という配列で持ち、
+   JSON文字列にして localStorage に保存する。 */
+const LINK_KEY = 'portal-links';
+let links = [];
+try { links = JSON.parse(localStorage.getItem(LINK_KEY) || '[]'); } catch(e){ links = []; }
+const saveLinks = () => { try { localStorage.setItem(LINK_KEY, JSON.stringify(links)); } catch(e){} };
+let editing = false;
+
+// 画面を配列の中身から作り直す。
+// 入力された文字は innerHTML ではなく textContent で入れる（HTMLとして解釈させない＝安全）
+function renderLinks(){
+  const box = $('link-groups');
+  box.replaceChildren();
+  $('link-empty').hidden = links.length > 0;
+
+  // カテゴリごとにまとめる（未入力は「その他」）
+  const groups = new Map();
+  links.forEach((l, i) => {
+    const c = l.cat || 'その他';
+    if (!groups.has(c)) groups.set(c, []);
+    groups.get(c).push({...l, i});
+  });
+
+  for (const [cat, items] of groups){
+    const g = document.createElement('div'); g.className = 'group';
+    const h = document.createElement('h3'); h.textContent = cat;
+    const ul = document.createElement('ul');
+    for (const l of items){
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = l.url; a.textContent = l.name; a.title = l.url;
+      li.append(a);
+      if (editing){                               // 編集モードのときだけ削除ボタンを出す
+        const del = document.createElement('button');
+        del.className = 'del'; del.textContent = '削除';
+        del.setAttribute('aria-label', l.name + ' を削除');
+        del.addEventListener('click', () => { links.splice(l.i, 1); saveLinks(); renderLinks(); });
+        li.append(del);
+      }
+      ul.append(li);
+    }
+    g.append(h, ul); box.append(g);
+  }
+
+  // カテゴリ欄の入力候補（datalist）を更新
+  $('cat-list').replaceChildren(...[...new Set(links.map(l => l.cat).filter(Boolean))].map(c => {
+    const o = document.createElement('option'); o.value = c; return o;
+  }));
+}
+
+// URLのチェック：http/https 以外は受け付けない。「https://」を省略したら補う
+function normalizeUrl(s){
+  s = s.trim();
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s;
+  try { const u = new URL(s); return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : null; }
+  catch(e){ return null; }
+}
+
+function toggleForm(open){
+  $('link-form').hidden = !open;
+  $('link-add').setAttribute('aria-expanded', open);
+  $('link-err').textContent = '';
+  if (open) $('f-name').focus();
+}
+$('link-add').addEventListener('click', () => toggleForm($('link-form').hidden));
+$('f-cancel').addEventListener('click', () => toggleForm(false));
+
+$('link-form').addEventListener('submit', e => {
+  e.preventDefault();                             // フォームの送信先はないので、ページ移動を止める
+  const name = $('f-name').value.trim();
+  const url = normalizeUrl($('f-url').value);
+  if (!name){ $('link-err').textContent = 'サイト名を入力してください。'; return; }
+  if (!url){ $('link-err').textContent = 'URLの形式が正しくありません（http:// か https:// で始まるアドレス）。'; return; }
+  links.push({name, url, cat: $('f-cat').value.trim()});
+  saveLinks(); renderLinks();
+  $('link-form').reset(); $('link-err').textContent = '';
+  $('f-name').focus();                            // 続けて追加しやすいように
+});
+
+$('link-edit').addEventListener('click', () => {
+  editing = !editing;
+  $('link-edit').setAttribute('aria-pressed', editing);
+  $('link-edit').textContent = editing ? '編集を終了' : '編集';
+  renderLinks();
+});
+
+renderLinks();
+}
+</script>
+</body>
+</html>
