@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>マイポータル</title>
-<meta name="claude:search" content="A personal start page with a large live clock and today's date, a weather panel that switches between two cities, a quick memo box that remembers what you type, a link to Wikipedia's article for today's date, and a bookmark list where you add sites with a name, URL and optional category. Minimal monochrome dashboard style with one yellow accent, like a browser home page or new-tab page.">
+<meta name="claude:search" content="A personal start page with a large live clock and today's date, a weather panel that switches between two cities, a quick memo box that remembers what you type, a few of today's historical events from Wikipedia, and a bookmark list grouped by category that is read from a links.json file in the site. Minimal monochrome dashboard style with one yellow accent, like a browser home page or new-tab page.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -104,51 +104,26 @@ textarea{width:100%;flex:1;min-height:180px;resize:vertical;padding:12px;font-si
 
 </section>
 
-<!-- ===== 3. リンク集（追加・削除できる） ===== -->
+<!-- ===== 3. リンク集（links.json から読み込む。追加・削除はファイルを編集して push） ===== -->
 <style>
 .links{margin-top:40px;border-top:1.5px solid var(--line);padding-top:16px}
-.links-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.links-head{margin-bottom:16px}
 .links-head h2{margin:0;font-size:22px;color:var(--ink)}
-.links-head div{display:flex;gap:8px}
-#link-add{background:var(--accent);color:#111;border-color:#111;font-weight:700}
-#link-edit[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-#link-form{background:var(--plane);padding:20px;margin-bottom:20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;align-items:end}
-#link-form[hidden]{display:none}
-#link-form label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--sub)}
-#link-form input{font:inherit;font-size:16px;min-height:44px;padding:0 12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
-#link-form .acts{display:flex;gap:8px}
-#link-form .acts button[type=submit]{background:var(--ink);color:var(--bg);flex:1}
-#link-err{grid-column:1/-1;color:#c4161c;font-size:14px;margin:0}
-#link-err:empty{display:none}
 #link-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:24px}
 .group h3{font-size:14px;font-weight:500;color:var(--sub);margin:0 0 6px}
 .group ul{list-style:none;margin:0;padding:0}
 .group li{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--plane)}
 .group a{flex:1;color:var(--ink);text-decoration:none;padding:10px 0;overflow-wrap:anywhere}
 .group a:hover{text-decoration:underline;text-decoration-color:var(--accent);text-decoration-thickness:3px}
-.group .del{min-height:32px;padding:0 10px;font-size:13px}
-#link-empty{color:var(--sub)}
+#link-msg{color:var(--sub)}
+#link-msg:empty{display:none}
 </style>
 <section class="links" aria-labelledby="links-h">
   <div class="links-head">
     <h2 id="links-h">リンク集</h2>
-    <div>
-      <button id="link-edit" aria-pressed="false">編集</button>
-      <button id="link-add" aria-expanded="false" aria-controls="link-form">＋ リンクを追加</button>
-    </div>
   </div>
-
-  <form id="link-form" hidden>
-    <label>サイト名<input id="f-name" required autocomplete="off" placeholder="例：日本経済新聞"></label>
-    <label>URL<input id="f-url" required autocomplete="off" inputmode="url" placeholder="例：https://www.nikkei.com/"></label>
-    <label>カテゴリ（任意）<input id="f-cat" autocomplete="off" list="cat-list" placeholder="例：ニュース"></label>
-    <datalist id="cat-list"></datalist>
-    <div class="acts"><button type="submit">追加</button><button type="button" id="f-cancel">閉じる</button></div>
-    <p id="link-err" role="alert"></p>
-  </form>
-
   <div id="link-groups"></div>
-  <p id="link-empty" hidden>まだリンクがありません。「＋ リンクを追加」から登録してください。</p>
+  <p id="link-msg" role="status">読み込み中…</p>
 </section>
 </main>
 
@@ -312,55 +287,12 @@ for (const key of Object.keys(CITIES)){
 loadWeather();
 
 /* ---------- 4. リンク集 ----------
-   リンクは [{name, url, cat}, ...] という配列で持ち、
-   JSON文字列にして localStorage に保存する。 */
-const LINK_KEY = 'portal-links';
-let links = [];
-try { links = JSON.parse(localStorage.getItem(LINK_KEY) || '[]'); } catch(e){ links = []; }
-const saveLinks = () => { try { localStorage.setItem(LINK_KEY, JSON.stringify(links)); } catch(e){} };
-let editing = false;
+   リンクはリポジトリの links.json に [{name, url, cat}, ...] の形で書いておき、
+   ページを開いたときに読み込んで表示する。追加・削除は links.json を編集して push する。
+   （ブラウザからは書き込まない） */
 
-// 画面を配列の中身から作り直す。
-// 入力された文字は innerHTML ではなく textContent で入れる（HTMLとして解釈させない＝安全）
-function renderLinks(){
-  const box = $('link-groups');
-  box.replaceChildren();
-  $('link-empty').hidden = links.length > 0;
-
-  // カテゴリごとにまとめる（未入力は「その他」）
-  const groups = new Map();
-  links.forEach((l, i) => {
-    const c = l.cat || 'その他';
-    if (!groups.has(c)) groups.set(c, []);
-    groups.get(c).push({...l, i});
-  });
-
-  for (const [cat, items] of groups){
-    const g = document.createElement('div'); g.className = 'group';
-    const h = document.createElement('h3'); h.textContent = cat;
-    const ul = document.createElement('ul');
-    for (const l of items){
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = l.url; a.textContent = l.name; a.title = l.url;
-      li.append(a);
-      if (editing){                               // 編集モードのときだけ削除ボタンを出す
-        const del = document.createElement('button');
-        del.className = 'del'; del.textContent = '削除';
-        del.setAttribute('aria-label', l.name + ' を削除');
-        del.addEventListener('click', () => { links.splice(l.i, 1); saveLinks(); renderLinks(); });
-        li.append(del);
-      }
-      ul.append(li);
-    }
-    g.append(h, ul); box.append(g);
-  }
-
-  // カテゴリ欄の入力候補（datalist）を更新
-  $('cat-list').replaceChildren(...[...new Set(links.map(l => l.cat).filter(Boolean))].map(c => {
-    const o = document.createElement('option'); o.value = c; return o;
-  }));
-}
+// 以前の「Gist同期」で保存されたトークンが残っていたら、このブラウザから消しておく
+try { localStorage.removeItem('portal-sync-token'); localStorage.removeItem('portal-sync-gist'); } catch(e){}
 
 // URLのチェック：http/https 以外は受け付けない。「https://」を省略したら補う
 function normalizeUrl(s){
@@ -370,35 +302,61 @@ function normalizeUrl(s){
   catch(e){ return null; }
 }
 
-function toggleForm(open){
-  $('link-form').hidden = !open;
-  $('link-add').setAttribute('aria-expanded', open);
-  $('link-err').textContent = '';
-  if (open) $('f-name').focus();
+// 画面をリンクの配列から作る。
+// 文字は innerHTML ではなく textContent で入れる（HTMLとして解釈させない＝安全）
+function renderLinks(links){
+  const box = $('link-groups');
+  box.replaceChildren();
+
+  // カテゴリごとにまとめる（未入力は「その他」）
+  const groups = new Map();
+  for (const l of links){
+    const c = l.cat || 'その他';
+    if (!groups.has(c)) groups.set(c, []);
+    groups.get(c).push(l);
+  }
+
+  for (const [cat, items] of groups){
+    const g = document.createElement('div'); g.className = 'group';
+    const h = document.createElement('h3'); h.textContent = cat;
+    const ul = document.createElement('ul');
+    for (const l of items){
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = l.url; a.textContent = l.name; a.title = l.url;
+      li.append(a); ul.append(li);
+    }
+    g.append(h, ul); box.append(g);
+  }
 }
-$('link-add').addEventListener('click', () => toggleForm($('link-form').hidden));
-$('f-cancel').addEventListener('click', () => toggleForm(false));
 
-$('link-form').addEventListener('submit', e => {
-  e.preventDefault();                             // フォームの送信先はないので、ページ移動を止める
-  const name = $('f-name').value.trim();
-  const url = normalizeUrl($('f-url').value);
-  if (!name){ $('link-err').textContent = 'サイト名を入力してください。'; return; }
-  if (!url){ $('link-err').textContent = 'URLの形式が正しくありません（http:// か https:// で始まるアドレス）。'; return; }
-  links.push({name, url, cat: $('f-cat').value.trim()});
-  saveLinks(); renderLinks();
-  $('link-form').reset(); $('link-err').textContent = '';
-  $('f-name').focus();                            // 続けて追加しやすいように
-});
+async function loadLinks(){
+  const msg = $('link-msg');
+  try {
+    // no-cache：毎回サーバーに「新しくなっていないか」確認する（push した内容がすぐ出るように）
+    const r = await fetch('links.json', {cache: 'no-cache'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();                   // JSON の書き方が間違っていると、ここでエラーになる
+    if (!Array.isArray(data)) throw new Error('links.json が [ ... ] の形になっていない');
 
-$('link-edit').addEventListener('click', () => {
-  editing = !editing;
-  $('link-edit').setAttribute('aria-pressed', editing);
-  $('link-edit').textContent = editing ? '編集を終了' : '編集';
-  renderLinks();
-});
-
-renderLinks();
+    // 形が崩れた項目や、http/https 以外の URL は飛ばす
+    const links = [];
+    let skipped = 0;
+    for (const l of data){
+      const url = l && typeof l.url === 'string' ? normalizeUrl(l.url) : null;
+      const name = l && typeof l.name === 'string' ? l.name.trim() : '';
+      if (!url || !name){ skipped++; continue; }
+      links.push({name, url, cat: typeof l.cat === 'string' ? l.cat.trim() : ''});
+    }
+    renderLinks(links);
+    msg.textContent = !links.length ? 'まだリンクがありません。links.json に追加してください。'
+      : skipped ? `links.json の ${skipped} 件は、名前かURLがおかしいため表示していません。` : '';
+  } catch(e){
+    console.warn('links.json を読み込めませんでした:', e);
+    msg.textContent = 'links.json を読み込めませんでした。ファイルがあるか、JSONの書き方（カンマや " の付け忘れ）を確認してください。';
+  }
+}
+loadLinks();
 
 /* ---------- 5. 今日は何の日：Wikipedia の「できごと」 ----------
    日本語版 Wikipedia の API に問い合わせる（origin=* を付けると別サイトからでも読める）。
