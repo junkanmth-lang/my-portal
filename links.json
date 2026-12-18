@@ -2,6 +2,5 @@
   { "name": "日本経済新聞", "url": "https://www.nikkei.com/", "cat": "ニュース" },
   { "name": "tenki.jp", "url": "https://tenki.jp/", "cat": "生活" },
   { "name": "Wikipedia（日本語版）", "url": "https://ja.wikipedia.org/" },
-  { "name": "Yahoo", "url": "https://www.yahoo.co.jp/", "cat": "ニュース" },
-  { "name": "Google", "url": "https://www.google.com/", "cat": "検索" }
+  { "name": "Yahoo", "url": "https://www.yahoo.co.jp/", "cat": "ニュース" }
 ]
